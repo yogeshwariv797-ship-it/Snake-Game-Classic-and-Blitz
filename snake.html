@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Serpent | Modern Snake</title>
+    <style>
+        :root {
+            --bg-color: #050510;
+            --ui-glass: rgba(255, 255, 255, 0.05);
+            --primary: #00ffcc;
+            --secondary: #ff00cc;
+            --text: #ffffff;
+            --font-main: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; touch-action: none; }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text);
+            font-family: var(--font-main);
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* --- GAME CONTAINER --- */
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            max-width: 800px; /* Desktop constraint */
+            max-height: 800px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        canvas {
+            background: radial-gradient(circle at center, #1a1a2e 0%, #000000 100%);
+            box-shadow: 0 0 50px rgba(0, 255, 204, 0.1);
+            border-radius: 8px;
+            max-width: 95%;
+            max-height: 80vh;
+            image-rendering: pixelated;
+        }
+
+        /* --- UI OVERLAYS --- */
+        .ui-screen {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(5, 5, 16, 0.85);
+            backdrop-filter: blur(10px);
+            z-index: 10;
+            transition: opacity 0.3s;
+        }
+
+        .hidden { opacity: 0; pointer-events: none; }
+
+        h1 {
+            font-size: 4rem;
+            text-transform: uppercase;
+            background: linear-gradient(to right, var(--primary), var(--secondary));
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            margin-bottom: 20px;
+            text-shadow: 0 0 20px rgba(0, 255, 204, 0.5);
+            letter-spacing: 5px;
+        }
+
+        /* --- HUD --- */
+        #hud {
+            position: absolute;
+            top: 20px;
+            width: 90%;
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.2rem;
+            text-transform: uppercase;
+            pointer-events: none;
+            z-index: 5;
+            text-shadow: 0 2px 4px #000;
+        }
+
+        .hud-item span { color: var(--primary); font-weight: bold; }
+
+        /* --- BUTTONS --- */
+        button {
+            background: var(--ui-glass);
+            border: 1px solid var(--primary);
+            color: var(--primary);
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            margin: 10px;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            transition: all 0.2s;
+            border-radius: 4px;
+        }
+
+        button:hover {
+            background: var(--primary);
+            color: #000;
+            box-shadow: 0 0 20px var(--primary);
+            transform: scale(1.05);
+        }
+
+        button.secondary {
+            border-color: var(--secondary);
+            color: var(--secondary);
+        }
+        button.secondary:hover {
+            background: var(--secondary);
+            color: white;
+            box-shadow: 0 0 20px var(--secondary);
+        }
+
+        /* --- SETTINGS GROUP --- */
+        .mode-select {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .mode-btn.active {
+            background: var(--primary);
+            color: black;
+        }
+
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    
+    <div id="hud">
+        <div class="hud-item">Score: <span id="scoreVal">0</span></div>
+        <div class="hud-item">High: <span id="highVal">0</span></div>
+        <div class="hud-item" id="modeDisplay">CLASSIC</div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="startScreen" class="ui-screen">
+        <h1>NEON SERPENT</h1>
+        
+        <div class="mode-select">
+            <button class="mode-btn active" onclick="setMode('classic', this)">Classic</button>
+            <button class="mode-btn" onclick="setMode('endless', this)">Endless</button>
+            <button class="mode-btn" onclick="setMode('speed', this)">Blitz</button>
+        </div>
+
+        <button onclick="startGame()">Start Game</button>
+        <div style="margin-top:20px; font-size: 0.8rem; color: #888;">Arrow Keys / WASD / Swipe</div>
+    </div>
+
+    <div id="gameOverScreen" class="ui-screen hidden">
+        <h1 style="font-size: 3rem; color: var(--secondary);">GAME OVER</h1>
+        <p style="font-size: 1.5rem; margin-bottom: 20px;">Final Score: <span id="finalScore" style="color:var(--primary)">0</span></p>
+        <button onclick="resetGame()">Play Again</button>
+        <button class="secondary" onclick="showMenu()">Main Menu</button>
+    </div>
+
+</div>
+
+<script>
+/**
+ * MODERN SNAKE GAME ENGINE
+ * * Features:
+ * - HTML5 Canvas Rendering
+ * - Particle System
+ * - Synthesized Audio (Web Audio API)
+ * - Game Loop with Delta Time
+ * - Mobile Swipe Support
+ */
+
+// --- CONFIGURATION ---
+const CONFIG = {
+    gridSize: 20,
+    tileCount: 30, // Default, adjusts on resize
+    speedBase: 120, // ms per tick
+    colors: {
+        bg: '#050510',
+        snakeHead: '#ffffff',
+        snakeBody: '#00ffcc',
+        food: '#ff00cc',
+        powerup: '#ffff00',
+        wall: '#222244'
+    }
+};
+
+// --- STATE MANAGEMENT ---
+const STATE = {
+    running: false,
+    paused: false,
+    mode: 'classic', // classic, endless, speed
+    score: 0,
+    highScore: localStorage.getItem('snake_highscore') || 0,
+    direction: { x: 0, y: 0 },
+    nextDirection: { x: 0, y: 0 },
+    snake: [],
+    food: null,
+    powerup: null,
+    particles: [],
+    shake: 0,
+    lastTime: 0,
+    tickAccumulator: 0,
+    speed: CONFIG.speedBase
+};
+
+// --- DOM ELEMENTS ---
+const cvs = document.getElementById('gameCanvas');
+const ctx = cvs.getContext('2d');
+const scoreEl = document.getElementById('scoreVal');
+const highEl = document.getElementById('highVal');
+const finalScoreEl = document.getElementById('finalScore');
+const startScreen = document.getElementById('startScreen');
+const gameOverScreen = document.getElementById('gameOverScreen');
+const hud = document.getElementById('hud');
+
+// --- AUDIO SYSTEM (Web Audio API) ---
+const AudioEngine = {
+    ctx: new (window.AudioContext || window.webkitAudioContext)(),
+    play(type) {
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        const now = this.ctx.currentTime;
+        
+        if (type === 'eat') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(600, now);
+            osc.frequency.exponentialRampToValueAtTime(1000, now + 0.1);
+            gain.gain.setValueAtTime(0.3, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+            osc.start(now);
+            osc.stop(now + 0.1);
+        } else if (type === 'die') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(200, now);
+            osc.frequency.exponentialRampToValueAtTime(50, now + 0.3);
+            gain.gain.setValueAtTime(0.5, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+            osc.start(now);
+            osc.stop(now + 0.3);
+        } else if (type === 'powerup') {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(400, now);
+            osc.frequency.linearRampToValueAtTime(800, now + 0.1);
+            gain.gain.setValueAtTime(0.1, now);
+            gain.gain.linearRampToValueAtTime(0.01, now + 0.2);
+            osc.start(now);
+            osc.stop(now + 0.2);
+        }
+    }
+};
+
+// --- INIT & RESIZE ---
+function init() {
+    highEl.innerText = STATE.highScore;
+    resize();
+    window.addEventListener('resize', resize);
+    
+    // Input Listeners
+    document.addEventListener('keydown', handleKey);
+    
+    // Swipe Listeners
+    let touchStartX = 0;
+    let touchStartY = 0;
+    cvs.addEventListener('touchstart', e => {
+        touchStartX = e.changedTouches[0].screenX;
+        touchStartY = e.changedTouches[0].screenY;
+        e.preventDefault();
+    }, {passive: false});
+    
+    cvs.addEventListener('touchend', e => {
+        const touchEndX = e.changedTouches[0].screenX;
+        const touchEndY = e.changedTouches[0].screenY;
+        handleSwipe(touchStartX, touchStartY, touchEndX, touchEndY);
+    }, {passive: false});
+
+    requestAnimationFrame(loop);
+}
+
+function resize() {
+    // Responsive Canvas
+    const size = Math.min(window.innerWidth * 0.95, window.innerHeight * 0.8, 800);
+    cvs.width = size;
+    cvs.height = size;
+    // Calculate tile size based on canvas size
+    CONFIG.gridSize = Math.floor(size / CONFIG.tileCount);
+    // Adjust canvas slightly to fit perfect tiles
+    cvs.width = CONFIG.tileCount * CONFIG.gridSize;
+    cvs.height = CONFIG.tileCount * CONFIG.gridSize;
+}
+
+// --- GAME LOGIC ---
+
+function setMode(mode, btn) {
+    STATE.mode = mode;
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('modeDisplay').innerText = mode.toUpperCase();
+}
+
+function startGame() {
+    startScreen.classList.add('hidden');
+    gameOverScreen.classList.add('hidden');
+    hud.style.opacity = 1;
+    resetState();
+    STATE.running = true;
+    STATE.paused = false;
+    spawnFood();
+}
+
+function resetState() {
+    STATE.score = 0;
+    scoreEl.innerText = '0';
+    STATE.snake = [
+        {x: 10, y: 15},
+        {x: 9, y: 15},
+        {x: 8, y: 15}
+    ];
+    STATE.direction = {x: 1, y: 0};
+    STATE.nextDirection = {x: 1, y: 0};
+    STATE.particles = [];
+    STATE.shake = 0;
+    STATE.speed = STATE.mode === 'speed' ? 60 : CONFIG.speedBase;
+}
+
+function gameOver() {
+    STATE.running = false;
+    AudioEngine.play('die');
+    STATE.shake = 20;
+    
+    // Save High Score
+    if (STATE.score > STATE.highScore) {
+        STATE.highScore = STATE.score;
+        localStorage.setItem('snake_highscore', STATE.highScore);
+        highEl.innerText = STATE.highScore;
+    }
+
+    finalScoreEl.innerText = STATE.score;
+    setTimeout(() => {
+        gameOverScreen.classList.remove('hidden');
+    }, 500);
+}
+
+function resetGame() {
+    startGame();
+}
+
+function showMenu() {
+    gameOverScreen.classList.add('hidden');
+    startScreen.classList.remove('hidden');
+}
+
+// --- CORE GAME LOOP ---
+
+function loop(timestamp) {
+    if (!STATE.lastTime) STATE.lastTime = timestamp;
+    const deltaTime = timestamp - STATE.lastTime;
+    STATE.lastTime = timestamp;
+
+    if (STATE.running && !STATE.paused) {
+        STATE.tickAccumulator += deltaTime;
+        
+        // Logic Update (Tick)
+        if (STATE.tickAccumulator > STATE.speed) {
+            update();
+            STATE.tickAccumulator = 0;
+        }
+    }
+
+    // Rendering (Always runs for particles/animations)
+    draw();
+    
+    // Screen shake decay
+    if (STATE.shake > 0) STATE.shake *= 0.9;
+    if (STATE.shake < 0.5) STATE.shake = 0;
+
+    requestAnimationFrame(loop);
+}
+
+function update() {
+    // Apply buffered direction
+    STATE.direction = STATE.nextDirection;
+
+    // Calculate new head position
+    const head = { ...STATE.snake[0] };
+    head.x += STATE.direction.x;
+    head.y += STATE.direction.y;
+
+    // Wall Collision Handling
+    if (STATE.mode === 'endless') {
+        // Wrap around
+        if (head.x < 0) head.x = CONFIG.tileCount - 1;
+        if (head.x >= CONFIG.tileCount) head.x = 0;
+        if (head.y < 0) head.y = CONFIG.tileCount - 1;
+        if (head.y >= CONFIG.tileCount) head.y = 0;
+    } else {
+        // Die on wall
+        if (head.x < 0 || head.x >= CONFIG.tileCount || head.y < 0 || head.y >= CONFIG.tileCount) {
+            return gameOver();
+        }
+    }
+
+    // Self Collision
+    for (let part of STATE.snake) {
+        if (head.x === part.x && head.y === part.y) {
+            return gameOver();
+        }
+    }
+
+    STATE.snake.unshift(head); // Add new head
+
+    // Food Logic
+    if (head.x === STATE.food.x && head.y === STATE.food.y) {
+        STATE.score += 10;
+        scoreEl.innerText = STATE.score;
+        AudioEngine.play('eat');
+        createExplosion(head.x, head.y, CONFIG.colors.food);
+        STATE.shake = 5;
+        
+        // Increase speed slightly in classic mode
+        if (STATE.mode === 'classic' && STATE.speed > 50) STATE.speed -= 1;
+        
+        spawnFood();
+    } else {
+        STATE.snake.pop(); // Remove tail if not eating
+    }
+
+    // Powerup Logic (Random spawn chance)
+    if (!STATE.powerup && Math.random() < 0.005) {
+        spawnPowerup();
+    }
+    
+    if (STATE.powerup && head.x === STATE.powerup.x && head.y === STATE.powerup.y) {
+        activatePowerup();
+    }
+}
+
+// --- RENDERING ---
+
+function draw() {
+    // Clear Canvas
+    ctx.fillStyle = CONFIG.colors.bg;
+    ctx.fillRect(0, 0, cvs.width, cvs.height);
+
+    // Apply Shake
+    ctx.save();
+    if (STATE.shake > 0) {
+        const dx = (Math.random() - 0.5) * STATE.shake;
+        const dy = (Math.random() - 0.5) * STATE.shake;
+        ctx.translate(dx, dy);
+    }
+
+    // Draw Grid (Subtle)
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+    ctx.lineWidth = 1;
+    for(let i=0; i<=CONFIG.tileCount; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * CONFIG.gridSize, 0);
+        ctx.lineTo(i * CONFIG.gridSize, cvs.height);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i * CONFIG.gridSize);
+        ctx.lineTo(cvs.width, i * CONFIG.gridSize);
+        ctx.stroke();
+    }
+
+    // Draw Food
+    if (STATE.food) {
+        drawGlowRect(STATE.food.x, STATE.food.y, CONFIG.colors.food, 15);
+    }
+
+    // Draw Powerup
+    if (STATE.powerup) {
+        drawGlowRect(STATE.powerup.x, STATE.powerup.y, CONFIG.colors.powerup, 20);
+    }
+
+    // Draw Snake
+    STATE.snake.forEach((part, index) => {
+        const isHead = index === 0;
+        const color = isHead ? CONFIG.colors.snakeHead : CONFIG.colors.snakeBody;
+        const blur = isHead ? 20 : 10;
+        drawGlowRect(part.x, part.y, color, blur);
+    });
+
+    // Draw Particles
+    updateAndDrawParticles();
+
+    ctx.restore();
+}
+
+function drawGlowRect(x, y, color, blur) {
+    const size = CONFIG.gridSize;
+    const padding = 2;
+    
+    ctx.shadowBlur = blur;
+    ctx.shadowColor = color;
+    ctx.fillStyle = color;
+    
+    // Draw slightly smaller than tile for aesthetics
+    ctx.fillRect(
+        x * size + padding, 
+        y * size + padding, 
+        size - padding*2, 
+        size - padding*2
+    );
+    
+    ctx.shadowBlur = 0; // Reset
+}
+
+// --- ENTITY HELPERS ---
+
+function spawnFood() {
+    let valid = false;
+    while (!valid) {
+        const x = Math.floor(Math.random() * CONFIG.tileCount);
+        const y = Math.floor(Math.random() * CONFIG.tileCount);
+        
+        // Ensure not on snake
+        if (!STATE.snake.some(part => part.x === x && part.y === y)) {
+            STATE.food = {x, y};
+            valid = true;
+        }
+    }
+}
+
+function spawnPowerup() {
+    let valid = false;
+    while (!valid) {
+        const x = Math.floor(Math.random() * CONFIG.tileCount);
+        const y = Math.floor(Math.random() * CONFIG.tileCount);
+        if (!STATE.snake.some(part => part.x === x && part.y === y) && (STATE.food.x !== x || STATE.food.y !== y)) {
+            STATE.powerup = {x, y};
+            valid = true;
+            // Despawn after 5 seconds
+            setTimeout(() => { STATE.powerup = null; }, 5000);
+        }
+    }
+}
+
+function activatePowerup() {
+    STATE.powerup = null;
+    STATE.score += 50;
+    scoreEl.innerText = STATE.score;
+    AudioEngine.play('powerup');
+    
+    // Effect: Bonus Points Particle Text (Simplified to explosion here)
+    createExplosion(STATE.snake[0].x, STATE.snake[0].y, CONFIG.colors.powerup, 20);
+}
+
+// --- PARTICLES SYSTEM ---
+
+function createExplosion(x, y, color, count = 10) {
+    const screenX = x * CONFIG.gridSize + CONFIG.gridSize/2;
+    const screenY = y * CONFIG.gridSize + CONFIG.gridSize/2;
+    
+    for (let i = 0; i < count; i++) {
+        STATE.particles.push({
+            x: screenX,
+            y: screenY,
+            vx: (Math.random() - 0.5) * 5,
+            vy: (Math.random() - 0.5) * 5,
+            life: 1.0,
+            color: color
+        });
+    }
+}
+
+function updateAndDrawParticles() {
+    for (let i = STATE.particles.length - 1; i >= 0; i--) {
+        const p = STATE.particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.02; // Fade out
+
+        if (p.life <= 0) {
+            STATE.particles.splice(i, 1);
+        } else {
+            ctx.globalAlpha = p.life;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+        }
+    }
+}
+
+// --- INPUT HANDLING ---
+
+function handleKey(e) {
+    // Prevent default scrolling for arrows
+    if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].indexOf(e.code) > -1) {
+        e.preventDefault();
+    }
+
+    const { x, y } = STATE.direction;
+
+    // Queue next direction to prevent rapid-key death glitch
+    switch(e.key) {
+        case 'ArrowUp':
+        case 'w':
+        case 'W':
+            if (y === 0) STATE.nextDirection = {x: 0, y: -1};
+            break;
+        case 'ArrowDown':
+        case 's':
+        case 'S':
+            if (y === 0) STATE.nextDirection = {x: 0, y: 1};
+            break;
+        case 'ArrowLeft':
+        case 'a':
+        case 'A':
+            if (x === 0) STATE.nextDirection = {x: -1, y: 0};
+            break;
+        case 'ArrowRight':
+        case 'd':
+        case 'D':
+            if (x === 0) STATE.nextDirection = {x: 1, y: 0};
+            break;
+        case ' ': // Pause
+            if (STATE.running) STATE.paused = !STATE.paused;
+            break;
+    }
+}
+
+function handleSwipe(startX, startY, endX, endY) {
+    const diffX = endX - startX;
+    const diffY = endY - startY;
+    const { x, y } = STATE.direction;
+
+    if (Math.abs(diffX) > Math.abs(diffY)) {
+        // Horizontal
+        if (diffX > 0 && x === 0) STATE.nextDirection = {x: 1, y: 0};
+        else if (diffX < 0 && x === 0) STATE.nextDirection = {x: -1, y: 0};
+    } else {
+        // Vertical
+        if (diffY > 0 && y === 0) STATE.nextDirection = {x: 0, y: 1};
+        else if (diffY < 0 && y === 0) STATE.nextDirection = {x: 0, y: -1};
+    }
+}
+
+// --- START ---
+init();
+
+</script>
+</body>
+</html>
